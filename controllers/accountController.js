@@ -3,6 +3,7 @@ import Transaction from '../models/Transaction.js';
 import {
   isValidObjectId,
   parseDateInput,
+  parseFundSource,
   parseNonNegativeAmount,
   parsePositiveAmount,
   roundCurrency,
@@ -95,6 +96,13 @@ export async function depositToAccount(req, res, next) {
       return res.status(400).json({ message: 'Invalid date format' });
     }
 
+    const fundSource = parseFundSource(req.body.fundSource);
+    if (!fundSource) {
+      return res.status(400).json({
+        message: 'fundSource must be allowance or savings',
+      });
+    }
+
     const account = await findUserAccount(req.params.id, req.user._id);
     account.balance = roundCurrency(account.balance + amount);
     await account.save();
@@ -104,6 +112,7 @@ export async function depositToAccount(req, res, next) {
       accountId: account._id,
       type: 'DEPOSIT',
       amount,
+      fundSource,
       category: req.body.category?.trim() || 'Deposit',
       description: req.body.description?.trim() || `Deposit to ${account.name}`,
       date: parsedDate,
@@ -129,6 +138,13 @@ export async function withdrawFromAccount(req, res, next) {
       return res.status(400).json({ message: 'Invalid date format' });
     }
 
+    const fundSource = parseFundSource(req.body.fundSource);
+    if (!fundSource) {
+      return res.status(400).json({
+        message: 'fundSource must be allowance or savings',
+      });
+    }
+
     const account = await findUserAccount(req.params.id, req.user._id);
 
     if (account.balance < amount) {
@@ -145,6 +161,7 @@ export async function withdrawFromAccount(req, res, next) {
       accountId: account._id,
       type: 'WITHDRAWAL',
       amount,
+      fundSource,
       category: req.body.category?.trim() || 'Withdrawal',
       description: req.body.description?.trim() || `Withdrawal from ${account.name}`,
       date: parsedDate,

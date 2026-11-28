@@ -36,6 +36,14 @@ const transactionSchema = new mongoose.Schema(
       default: 'General',
       trim: true,
     },
+    fundSource: {
+      type: String,
+      enum: {
+        values: ['allowance', 'savings', 'home'],
+        message: 'fundSource must be allowance, savings, or home',
+      },
+      default: 'allowance',
+    },
     description: {
       type: String,
       trim: true,

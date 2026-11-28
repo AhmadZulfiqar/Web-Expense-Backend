@@ -1,5 +1,8 @@
 import express from 'express';
-import { getAnalyticsSummary } from '../controllers/analyticsController.js';
+import {
+  getAnalyticsSummary,
+  getBudgetSummary,
+} from '../controllers/analyticsController.js';
 import { protect } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -7,6 +10,7 @@ const router = express.Router();
 router.use(protect);
 
 router.get('/summary', getAnalyticsSummary);
+router.get('/budget', getBudgetSummary);
 
 export default router;
 

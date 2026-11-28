@@ -41,6 +41,115 @@ function getPeriodRange(period) {
   return { startDate, endDate, days };
 }
 
+async function computeBudgetSummary(user, preloadedAccounts = null) {
+  const now = new Date();
+  const currentMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const startOfMonth = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0)
+  );
+  const endOfMonth = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999)
+  );
+
+  const [accounts, transactions] = await Promise.all([
+    preloadedAccounts
+      ? Promise.resolve(preloadedAccounts)
+      : Account.find({ userId: user._id }).select('balance').lean(),
+    Transaction.find({
+      userId: user._id,
+      type: { $in: ['EXPENSE', 'DEPOSIT', 'WITHDRAWAL'] },
+    })
+      .select('type amount fundSource date createdAt')
+      .lean(),
+  ]);
+
+  const netBalance = roundCurrency(
+    accounts.reduce((sum, acc) => sum + Number(acc.balance || 0), 0)
+  );
+  const monthlyAllowance = roundCurrency(Number(user.monthlyAllowance ?? 4000));
+
+  // Automatic 1st-of-month rollover when a new month begins
+  if (user.lastRolloverMonth && user.lastRolloverMonth !== currentMonth) {
+    user.previousSavings = roundCurrency(Math.max(0, netBalance));
+    user.currentMonthOpeningAllowance = 0;
+    user.lastRolloverMonth = currentMonth;
+    user.budgetSetupDate = null;
+    await user.save();
+  }
+
+  const setupDate = user.budgetSetupDate ? new Date(user.budgetSetupDate) : null;
+  const hasSetupWindow = Boolean(setupDate && setupDate > startOfMonth);
+
+  let monthlyDeposited = 0;
+  let monthlyOut = 0;
+  let savingsDeposited = 0;
+  let savingsOut = 0;
+
+  for (const tx of transactions) {
+    const amt = Number(tx.amount || 0);
+    const source = tx.fundSource === 'savings' ? 'savings' : 'allowance';
+    const txType = String(tx.type || '').toUpperCase();
+    const txDate = new Date(tx.date);
+    const txCreatedAt = tx.createdAt ? new Date(tx.createdAt) : txDate;
+
+    const inCurrentMonth = hasSetupWindow
+      ? txCreatedAt >= setupDate && txDate <= endOfMonth
+      : txDate >= startOfMonth && txDate <= endOfMonth;
+
+    if (!inCurrentMonth) continue;
+
+    if (txType === 'EXPENSE' || txType === 'WITHDRAWAL' || txType === 'WITHDRAW' || txType === 'CASH_WITHDRAW') {
+      if (source === 'allowance') {
+        monthlyOut = roundCurrency(monthlyOut + amt);
+      } else {
+        savingsOut = roundCurrency(savingsOut + amt);
+      }
+    } else if (txType === 'DEPOSIT' || txType === 'CASH_ADD') {
+      if (source === 'allowance') {
+        monthlyDeposited = roundCurrency(monthlyDeposited + amt);
+      } else {
+        savingsDeposited = roundCurrency(savingsDeposited + amt);
+      }
+    }
+  }
+
+  const openingAllowance = roundCurrency(
+    Number(user.currentMonthOpeningAllowance || 0)
+  );
+  const previousSavings = roundCurrency(Number(user.previousSavings || 0));
+
+  const monthlyTotal = roundCurrency(openingAllowance + monthlyDeposited);
+  const monthlyLeft = roundCurrency(monthlyTotal - monthlyOut);
+
+  const realSavings = !user.lastRolloverMonth
+    ? roundCurrency(Math.max(0, netBalance - Math.max(0, monthlyLeft)))
+    : roundCurrency(
+        previousSavings +
+          savingsDeposited -
+          savingsOut +
+          (monthlyLeft < 0 ? monthlyLeft : 0)
+      );
+
+  return {
+    monthlyAllowance,
+    monthlyTotal,
+    monthlySpent: monthlyOut,
+    monthlyLeft,
+    realSavings,
+    previousSavings,
+    currentMonthOpeningAllowance: openingAllowance,
+  };
+}
+
+export async function getBudgetSummary(req, res, next) {
+  try {
+    const budgetSummary = await computeBudgetSummary(req.user);
+    res.status(200).json({ budgetSummary });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function getAnalyticsSummary(req, res, next) {
   try {
     const period = (req.query.period || 'monthly').toLowerCase();
@@ -53,12 +162,12 @@ export async function getAnalyticsSummary(req, res, next) {
     const { startDate, endDate, days } = getPeriodRange(period);
 
     const [accounts, transactions] = await Promise.all([
-      Account.find({ userId: req.user._id }),
+      Account.find({ userId: req.user._id }).lean(),
       Transaction.find({
         userId: req.user._id,
         type: { $in: ['EXPENSE', 'DEPOSIT'] },
         date: { $gte: startDate, $lte: endDate },
-      }),
+      }).lean(),
     ]);
 
     const netTotal = roundCurrency(
@@ -113,6 +222,8 @@ export async function getAnalyticsSummary(req, res, next) {
       }))
       .sort((a, b) => b.total - a.total);
 
+    const budgetSummary = await computeBudgetSummary(req.user, accounts);
+
     res.status(200).json({
       period,
       netTotal,
@@ -120,6 +231,7 @@ export async function getAnalyticsSummary(req, res, next) {
       totalDeposited,
       trend,
       byCategory,
+      budgetSummary,
     });
   } catch (error) {
     next(error);

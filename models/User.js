@@ -22,6 +22,29 @@ const userSchema = new mongoose.Schema(
       minlength: [6, 'Password must be at least 6 characters'],
       select: false,
     },
+    monthlyAllowance: {
+      type: Number,
+      default: 4000,
+      min: [0, 'Monthly allowance cannot be negative'],
+    },
+    previousSavings: {
+      type: Number,
+      default: 0,
+      min: [0, 'Previous savings cannot be negative'],
+    },
+    currentMonthOpeningAllowance: {
+      type: Number,
+      default: 0,
+      min: [0, 'Opening allowance cannot be negative'],
+    },
+    lastRolloverMonth: {
+      type: String,
+      default: '',
+    },
+    budgetSetupDate: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );

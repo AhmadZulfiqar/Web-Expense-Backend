@@ -3,6 +3,7 @@ import Transaction from '../models/Transaction.js';
 import {
   isValidObjectId,
   parseDateInput,
+  parseFundSource,
   parsePositiveAmount,
   roundCurrency,
 } from '../middleware/validation.js';
@@ -77,6 +78,13 @@ export async function createExpense(req, res, next) {
       return res.status(400).json({ message: 'Invalid date format' });
     }
 
+    const fundSource = parseFundSource(req.body.fundSource);
+    if (!fundSource) {
+      return res.status(400).json({
+        message: 'fundSource must be allowance or savings',
+      });
+    }
+
     const account = await Account.findOne({ _id: accountId, userId: req.user._id });
     if (!account) {
       return res.status(404).json({ message: 'Account not found' });
@@ -96,6 +104,7 @@ export async function createExpense(req, res, next) {
       accountId: account._id,
       type: 'EXPENSE',
       amount,
+      fundSource,
       category: category?.trim() || 'General',
       description: description?.trim() || '',
       date: parsedDate,
@@ -205,6 +214,15 @@ export async function updateExpense(req, res, next) {
     }
     if (req.body.description !== undefined) {
       existing.description = req.body.description?.trim() || '';
+    }
+    if (req.body.fundSource !== undefined) {
+      const parsedSource = parseFundSource(req.body.fundSource);
+      if (!parsedSource) {
+        return res.status(400).json({
+          message: 'fundSource must be allowance or savings',
+        });
+      }
+      existing.fundSource = parsedSource;
     }
 
     await existing.save();

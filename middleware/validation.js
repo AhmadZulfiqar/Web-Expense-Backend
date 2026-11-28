@@ -28,6 +28,16 @@ export function isValidObjectId(id) {
   return mongoose.Types.ObjectId.isValid(id);
 }
 
+const VALID_FUND_SOURCES = ['allowance', 'savings'];
+
+export function parseFundSource(value) {
+  if (value === undefined || value === null || value === '') {
+    return 'allowance';
+  }
+  const normalized = String(value).trim().toLowerCase();
+  return VALID_FUND_SOURCES.includes(normalized) ? normalized : null;
+}
+
 export function parseDateInput(value) {
   if (!value) return new Date();
   const parsed = new Date(value);
