@@ -16,15 +16,35 @@ function formatDayLabel(date) {
   });
 }
 
-function getPeriodRange(period) {
+function getPeriodRange(period, monthParam) {
   const now = new Date();
+
+  if (monthParam || period === 'monthly') {
+    let year = now.getUTCFullYear();
+    let monthIdx = now.getUTCMonth();
+
+    if (monthParam) {
+      const [y, m] = monthParam.split('-').map(Number);
+      year = y;
+      monthIdx = m - 1;
+    }
+
+    const startDate = new Date(Date.UTC(year, monthIdx, 1, 0, 0, 0, 0));
+    const endDate = new Date(Date.UTC(year, monthIdx + 1, 0, 23, 59, 59, 999));
+    const days = endDate.getUTCDate();
+    return {
+      startDate,
+      endDate,
+      days,
+      month: `${year}-${String(monthIdx + 1).padStart(2, '0')}`,
+    };
+  }
+
   const endDate = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999)
   );
 
-  let days = 1;
-  if (period === 'weekly') days = 7;
-  if (period === 'monthly') days = 30;
+  const days = period === 'weekly' ? 7 : 1;
 
   const startDate = new Date(
     Date.UTC(
@@ -38,7 +58,7 @@ function getPeriodRange(period) {
     )
   );
 
-  return { startDate, endDate, days };
+  return { startDate, endDate, days, month: null };
 }
 
 async function computeBudgetSummary(user, preloadedAccounts = null) {
@@ -159,7 +179,18 @@ export async function getAnalyticsSummary(req, res, next) {
       });
     }
 
-    const { startDate, endDate, days } = getPeriodRange(period);
+    const monthParam = req.query.month ? String(req.query.month).trim() : '';
+    if (monthParam && !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)) {
+      return res.status(400).json({
+        message: 'Invalid month format. Use YYYY-MM (e.g., 2026-11).',
+      });
+    }
+
+    const effectivePeriod = monthParam ? 'monthly' : period;
+    const { startDate, endDate, days, month } = getPeriodRange(
+      effectivePeriod,
+      monthParam
+    );
 
     const [accounts, transactions] = await Promise.all([
       Account.find({ userId: req.user._id }).lean(),
@@ -224,11 +255,15 @@ export async function getAnalyticsSummary(req, res, next) {
 
     const budgetSummary = await computeBudgetSummary(req.user, accounts);
 
+    const topCategory = byCategory[0]?.category || 'None';
+
     res.status(200).json({
-      period,
+      period: effectivePeriod,
+      month,
       netTotal,
       totalSpent,
       totalDeposited,
+      topCategory,
       trend,
       byCategory,
       budgetSummary,

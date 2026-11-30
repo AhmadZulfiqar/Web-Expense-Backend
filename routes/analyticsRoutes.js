@@ -9,6 +9,7 @@ const router = express.Router();
 
 router.use(protect);
 
+router.get('/', getAnalyticsSummary);
 router.get('/summary', getAnalyticsSummary);
 router.get('/budget', getBudgetSummary);
 
