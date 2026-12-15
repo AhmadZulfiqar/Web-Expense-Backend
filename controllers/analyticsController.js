@@ -100,72 +100,44 @@ async function computeBudgetSummary(user, preloadedAccounts = null) {
   let monthlyDeposited = 0;
   let monthlyWithdrawn = 0;
   let monthlySpent = 0;
-  let savingsDeposited = 0;
-  let savingsOut = 0;
 
   for (const tx of transactions) {
     const amt = Number(tx.amount || 0);
-    const source = tx.fundSource === 'savings' ? 'savings' : 'allowance';
     const txType = String(tx.type || '').toUpperCase();
     const txDate = new Date(tx.date);
 
     if (txDate < startOfMonth || txDate > endOfMonth) continue;
 
     if (txType === 'EXPENSE') {
-      if (source === 'allowance') {
-        monthlySpent = roundCurrency(monthlySpent + amt);
-      } else {
-        savingsOut = roundCurrency(savingsOut + amt);
-      }
+      monthlySpent = roundCurrency(monthlySpent + amt);
     } else if (txType === 'WITHDRAWAL' || txType === 'WITHDRAW' || txType === 'CASH_WITHDRAW') {
-      // Withdrawals from any wallet always reduce Current Month Allowance (never spending or savings)
       monthlyWithdrawn = roundCurrency(monthlyWithdrawn + amt);
     } else if (txType === 'DEPOSIT' || txType === 'CASH_ADD') {
-      if (source === 'allowance') {
-        monthlyDeposited = roundCurrency(monthlyDeposited + amt);
-      } else {
-        savingsDeposited = roundCurrency(savingsDeposited + amt);
-      }
+      monthlyDeposited = roundCurrency(monthlyDeposited + amt);
     }
   }
 
-  const baseAllowance = roundCurrency(
-    Number(user.currentMonthOpeningAllowance || 0)
+  const savedPrevious = roundCurrency(Number(user.previousSavings || 0));
+  const currentMonthLeft = roundCurrency(netBalance - savedPrevious);
+  const currentMonthTotal = roundCurrency(
+    Math.max(0, currentMonthLeft) + monthlySpent
   );
-  const previousSavings = roundCurrency(Number(user.previousSavings || 0));
-
-  const monthlyTotal = roundCurrency(
-    baseAllowance + monthlyDeposited - monthlyWithdrawn
+  const realSavings = roundCurrency(
+    Math.min(savedPrevious, Math.max(0, netBalance))
   );
-  const monthlyLeft = roundCurrency(monthlyTotal - monthlySpent);
-
-  const realSavings = !user.lastRolloverMonth
-    ? roundCurrency(Math.max(0, netBalance - Math.max(0, monthlyLeft)))
-    : roundCurrency(
-        Math.max(
-          0,
-          previousSavings +
-            savingsDeposited -
-            savingsOut +
-            (monthlyLeft < 0 ? monthlyLeft : 0)
-        )
-      );
-  const combinedAvailable = roundCurrency(Math.max(0, monthlyLeft) + realSavings);
 
   return {
+    netBalance,
     monthlyAllowance,
-    baseAllowance,
-    monthlyDeposited,
-    monthlyWithdrawn,
-    monthlyTotal,
-    monthlySpent,
-    monthlyLeft,
-    savingsDeposited,
-    savingsOut,
+    previousSavings: savedPrevious,
     realSavings,
-    previousSavings,
-    currentMonthOpeningAllowance: baseAllowance,
-    combinedAvailable,
+    currentMonthTotal,
+    monthlyTotal: currentMonthTotal,
+    monthlySpent,
+    monthlyWithdrawn,
+    monthlyDeposited,
+    monthlyLeft: currentMonthLeft,
+    combinedAvailable: roundCurrency(Math.max(0, netBalance)),
   };
 }
 

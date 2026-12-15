@@ -1,5 +1,9 @@
 import jwt from 'jsonwebtoken';
-import { parseNonNegativeAmount } from '../middleware/validation.js';
+import {
+  getUserTotalBalance,
+  parseNonNegativeAmount,
+  roundCurrency,
+} from '../middleware/validation.js';
 import Account from '../models/Account.js';
 import User from '../models/User.js';
 
@@ -113,15 +117,7 @@ export async function updateBudgetSetup(req, res, next) {
       currentMonthOpeningAllowance,
     } = req.body;
 
-    if (monthlyAllowance !== undefined) {
-      const parsed = parseNonNegativeAmount(monthlyAllowance);
-      if (parsed === null) {
-        return res.status(400).json({
-          message: 'monthlyAllowance must be a non-negative number',
-        });
-      }
-      req.user.monthlyAllowance = parsed;
-    }
+    const netBalance = await getUserTotalBalance(Account, req.user._id);
 
     if (previousSavings !== undefined) {
       const parsed = parseNonNegativeAmount(previousSavings);
@@ -130,7 +126,22 @@ export async function updateBudgetSetup(req, res, next) {
           message: 'previousSavings must be a non-negative number',
         });
       }
-      req.user.previousSavings = parsed;
+      if (parsed > netBalance) {
+        return res.status(400).json({
+          message: `Previous month savings cannot be greater than your total wallet balance (PKR ${netBalance.toLocaleString()})`,
+        });
+      }
+      req.user.previousSavings = roundCurrency(parsed);
+    }
+
+    if (monthlyAllowance !== undefined) {
+      const parsed = parseNonNegativeAmount(monthlyAllowance);
+      if (parsed === null) {
+        return res.status(400).json({
+          message: 'monthlyAllowance must be a non-negative number',
+        });
+      }
+      req.user.monthlyAllowance = roundCurrency(parsed);
     }
 
     if (currentMonthOpeningAllowance !== undefined) {
@@ -140,7 +151,9 @@ export async function updateBudgetSetup(req, res, next) {
           message: 'currentMonthOpeningAllowance must be a non-negative number',
         });
       }
-      req.user.currentMonthOpeningAllowance = parsed;
+      req.user.currentMonthOpeningAllowance = roundCurrency(parsed);
+    } else {
+      req.user.currentMonthOpeningAllowance = 0;
     }
 
     const now = new Date();
@@ -151,6 +164,7 @@ export async function updateBudgetSetup(req, res, next) {
     await req.user.save();
 
     res.status(200).json({
+      netBalance,
       monthlyAllowance: req.user.monthlyAllowance,
       previousSavings: req.user.previousSavings,
       currentMonthOpeningAllowance: req.user.currentMonthOpeningAllowance,
