@@ -98,7 +98,8 @@ async function computeBudgetSummary(user, preloadedAccounts = null) {
   }
 
   let monthlyDeposited = 0;
-  let monthlyOut = 0;
+  let monthlyWithdrawn = 0;
+  let monthlySpent = 0;
   let savingsDeposited = 0;
   let savingsOut = 0;
 
@@ -110,12 +111,15 @@ async function computeBudgetSummary(user, preloadedAccounts = null) {
 
     if (txDate < startOfMonth || txDate > endOfMonth) continue;
 
-    if (txType === 'EXPENSE' || txType === 'WITHDRAWAL' || txType === 'WITHDRAW' || txType === 'CASH_WITHDRAW') {
+    if (txType === 'EXPENSE') {
       if (source === 'allowance') {
-        monthlyOut = roundCurrency(monthlyOut + amt);
+        monthlySpent = roundCurrency(monthlySpent + amt);
       } else {
         savingsOut = roundCurrency(savingsOut + amt);
       }
+    } else if (txType === 'WITHDRAWAL' || txType === 'WITHDRAW' || txType === 'CASH_WITHDRAW') {
+      // Withdrawals from any wallet always reduce Current Month Allowance (never spending or savings)
+      monthlyWithdrawn = roundCurrency(monthlyWithdrawn + amt);
     } else if (txType === 'DEPOSIT' || txType === 'CASH_ADD') {
       if (source === 'allowance') {
         monthlyDeposited = roundCurrency(monthlyDeposited + amt);
@@ -130,8 +134,10 @@ async function computeBudgetSummary(user, preloadedAccounts = null) {
   );
   const previousSavings = roundCurrency(Number(user.previousSavings || 0));
 
-  const monthlyTotal = roundCurrency(baseAllowance + monthlyDeposited);
-  const monthlyLeft = roundCurrency(monthlyTotal - monthlyOut);
+  const monthlyTotal = roundCurrency(
+    baseAllowance + monthlyDeposited - monthlyWithdrawn
+  );
+  const monthlyLeft = roundCurrency(monthlyTotal - monthlySpent);
 
   const realSavings = !user.lastRolloverMonth
     ? roundCurrency(Math.max(0, netBalance - Math.max(0, monthlyLeft)))
@@ -150,9 +156,12 @@ async function computeBudgetSummary(user, preloadedAccounts = null) {
     monthlyAllowance,
     baseAllowance,
     monthlyDeposited,
+    monthlyWithdrawn,
     monthlyTotal,
-    monthlySpent: monthlyOut,
+    monthlySpent,
     monthlyLeft,
+    savingsDeposited,
+    savingsOut,
     realSavings,
     previousSavings,
     currentMonthOpeningAllowance: baseAllowance,

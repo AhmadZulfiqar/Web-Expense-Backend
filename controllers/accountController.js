@@ -155,12 +155,8 @@ export async function withdrawFromAccount(req, res, next) {
       return res.status(400).json({ message: 'Invalid date format' });
     }
 
-    const fundSource = parseFundSource(req.body.fundSource);
-    if (!fundSource) {
-      return res.status(400).json({
-        message: 'fundSource must be allowance or savings',
-      });
-    }
+    // Withdrawals from any wallet always reduce Current Month Allowance
+    const fundSource = 'allowance';
 
     const account = await findUserAccount(req.params.id, req.user._id);
 
