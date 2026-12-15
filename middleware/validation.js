@@ -54,3 +54,43 @@ export async function getUserTotalBalance(AccountModel, userId) {
   );
 }
 
+/**
+ * Snapshot all user accounts sorted by createdAt: 1 before and after applying
+ * balance deltas keyed by account ID string.
+ */
+export async function buildWalletSnapshots(AccountModel, userId, deltasById = {}) {
+  const accounts = await AccountModel.find({ userId })
+    .sort({ createdAt: 1 })
+    .select('_id name type balance')
+    .lean();
+
+  const beforeWallets = accounts.map((acc) => ({
+    accountId: acc._id,
+    name: acc.name,
+    type: acc.type,
+    balance: roundCurrency(acc.balance),
+  }));
+
+  const afterWallets = beforeWallets.map((w) => {
+    const delta = Number(deltasById[String(w.accountId)] || 0);
+    return {
+      ...w,
+      balance: roundCurrency(w.balance + delta),
+    };
+  });
+
+  const totalBalanceBefore = roundCurrency(
+    beforeWallets.reduce((sum, w) => sum + w.balance, 0)
+  );
+  const totalBalanceAfter = roundCurrency(
+    afterWallets.reduce((sum, w) => sum + w.balance, 0)
+  );
+
+  return {
+    beforeWallets,
+    afterWallets,
+    totalBalanceBefore,
+    totalBalanceAfter,
+  };
+}
+

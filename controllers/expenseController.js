@@ -1,7 +1,7 @@
 import Account from '../models/Account.js';
 import Transaction from '../models/Transaction.js';
 import {
-  getUserTotalBalance,
+  buildWalletSnapshots,
   isValidObjectId,
   parseDateInput,
   parseFundSource,
@@ -97,8 +97,14 @@ export async function createExpense(req, res, next) {
       });
     }
 
-    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
-    const totalBalanceAfter = roundCurrency(totalBalanceBefore - amount);
+    const {
+      beforeWallets,
+      afterWallets,
+      totalBalanceBefore,
+      totalBalanceAfter,
+    } = await buildWalletSnapshots(Account, req.user._id, {
+      [String(account._id)]: -amount,
+    });
 
     account.balance = roundCurrency(account.balance - amount);
     await account.save();
@@ -115,6 +121,10 @@ export async function createExpense(req, res, next) {
       time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
       totalBalanceBefore,
       totalBalanceAfter,
+      walletSnapshots: {
+        before: beforeWallets,
+        after: afterWallets,
+      },
     });
 
     await expense.populate('accountId', 'name type');
@@ -215,7 +225,37 @@ export async function updateExpense(req, res, next) {
     existing.amount = newAmount;
     existing.accountId = newAccountId;
     existing.date = newDate;
-    if (existing.totalBalanceBefore !== null && existing.totalBalanceBefore !== undefined) {
+    if (existing.walletSnapshots?.before?.length) {
+      const updatedAfter = existing.walletSnapshots.before.map((w) => {
+        const baseBalance = roundCurrency(w.balance);
+        if (String(w.accountId) === String(newAccountId)) {
+          return {
+            accountId: w.accountId,
+            name: w.name,
+            type: w.type,
+            balance: roundCurrency(baseBalance - newAmount),
+          };
+        }
+        return {
+          accountId: w.accountId,
+          name: w.name,
+          type: w.type,
+          balance: baseBalance,
+        };
+      });
+      existing.walletSnapshots = {
+        before: existing.walletSnapshots.before,
+        after: updatedAfter,
+      };
+      const beforeSum = roundCurrency(
+        existing.walletSnapshots.before.reduce((sum, w) => sum + Number(w.balance || 0), 0)
+      );
+      existing.totalBalanceBefore =
+        existing.totalBalanceBefore !== null && existing.totalBalanceBefore !== undefined
+          ? existing.totalBalanceBefore
+          : beforeSum;
+      existing.totalBalanceAfter = roundCurrency(existing.totalBalanceBefore - newAmount);
+    } else if (existing.totalBalanceBefore !== null && existing.totalBalanceBefore !== undefined) {
       existing.totalBalanceAfter = roundCurrency(existing.totalBalanceBefore - newAmount);
     }
 

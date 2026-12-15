@@ -1,7 +1,7 @@
 import Account from '../models/Account.js';
 import Transaction from '../models/Transaction.js';
 import {
-  getUserTotalBalance,
+  buildWalletSnapshots,
   isValidObjectId,
   parseDateInput,
   parseFundSource,
@@ -105,8 +105,14 @@ export async function depositToAccount(req, res, next) {
     }
 
     const account = await findUserAccount(req.params.id, req.user._id);
-    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
-    const totalBalanceAfter = roundCurrency(totalBalanceBefore + amount);
+    const {
+      beforeWallets,
+      afterWallets,
+      totalBalanceBefore,
+      totalBalanceAfter,
+    } = await buildWalletSnapshots(Account, req.user._id, {
+      [String(account._id)]: amount,
+    });
 
     account.balance = roundCurrency(account.balance + amount);
     await account.save();
@@ -123,6 +129,10 @@ export async function depositToAccount(req, res, next) {
       time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
       totalBalanceBefore,
       totalBalanceAfter,
+      walletSnapshots: {
+        before: beforeWallets,
+        after: afterWallets,
+      },
     });
 
     res.status(200).json({ account, transaction });
@@ -160,8 +170,14 @@ export async function withdrawFromAccount(req, res, next) {
       });
     }
 
-    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
-    const totalBalanceAfter = roundCurrency(totalBalanceBefore - amount);
+    const {
+      beforeWallets,
+      afterWallets,
+      totalBalanceBefore,
+      totalBalanceAfter,
+    } = await buildWalletSnapshots(Account, req.user._id, {
+      [String(account._id)]: -amount,
+    });
 
     account.balance = roundCurrency(account.balance - amount);
     await account.save();
@@ -178,6 +194,10 @@ export async function withdrawFromAccount(req, res, next) {
       time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
       totalBalanceBefore,
       totalBalanceAfter,
+      walletSnapshots: {
+        before: beforeWallets,
+        after: afterWallets,
+      },
     });
 
     res.status(200).json({ account, transaction });
@@ -225,8 +245,15 @@ export async function transferBetweenAccounts(req, res, next) {
       });
     }
 
-    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
-    const totalBalanceAfter = totalBalanceBefore;
+    const {
+      beforeWallets,
+      afterWallets,
+      totalBalanceBefore,
+      totalBalanceAfter,
+    } = await buildWalletSnapshots(Account, req.user._id, {
+      [String(fromAccount._id)]: -amount,
+      [String(toAccount._id)]: amount,
+    });
 
     fromAccount.balance = roundCurrency(fromAccount.balance - amount);
     toAccount.balance = roundCurrency(toAccount.balance + amount);
@@ -246,6 +273,10 @@ export async function transferBetweenAccounts(req, res, next) {
       time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
       totalBalanceBefore,
       totalBalanceAfter,
+      walletSnapshots: {
+        before: beforeWallets,
+        after: afterWallets,
+      },
     });
 
     res.status(200).json({ fromAccount, toAccount, transaction });

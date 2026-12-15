@@ -2,7 +2,7 @@ import Account from '../models/Account.js';
 import Loan from '../models/Loan.js';
 import Transaction from '../models/Transaction.js';
 import {
-  getUserTotalBalance,
+  buildWalletSnapshots,
   isValidObjectId,
   parseDateInput,
   parseFundSource,
@@ -119,11 +119,14 @@ export async function createLoan(req, res, next) {
       });
     }
 
-    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
-    const totalBalanceAfter =
-      type === 'given'
-        ? roundCurrency(totalBalanceBefore - amount)
-        : roundCurrency(totalBalanceBefore + amount);
+    const {
+      beforeWallets,
+      afterWallets,
+      totalBalanceBefore,
+      totalBalanceAfter,
+    } = await buildWalletSnapshots(Account, req.user._id, {
+      [String(account._id)]: type === 'given' ? -amount : amount,
+    });
 
     if (type === 'given') {
       account.balance = roundCurrency(account.balance - amount);
@@ -149,6 +152,10 @@ export async function createLoan(req, res, next) {
       time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
       totalBalanceBefore,
       totalBalanceAfter,
+      walletSnapshots: {
+        before: beforeWallets,
+        after: afterWallets,
+      },
     });
 
     const loan = await Loan.create({
@@ -219,11 +226,14 @@ export async function repayLoan(req, res, next) {
       });
     }
 
-    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
-    const totalBalanceAfter =
-      loan.type === 'given'
-        ? roundCurrency(totalBalanceBefore + amount)
-        : roundCurrency(totalBalanceBefore - amount);
+    const {
+      beforeWallets,
+      afterWallets,
+      totalBalanceBefore,
+      totalBalanceAfter,
+    } = await buildWalletSnapshots(Account, req.user._id, {
+      [String(account._id)]: loan.type === 'given' ? amount : -amount,
+    });
 
     if (loan.type === 'given') {
       account.balance = roundCurrency(account.balance + amount);
@@ -259,6 +269,10 @@ export async function repayLoan(req, res, next) {
       time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
       totalBalanceBefore,
       totalBalanceAfter,
+      walletSnapshots: {
+        before: beforeWallets,
+        after: afterWallets,
+      },
     });
 
     await loan.populate('walletId', 'name type');

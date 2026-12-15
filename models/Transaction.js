@@ -66,6 +66,27 @@ const transactionSchema = new mongoose.Schema(
       type: Number,
       default: null,
     },
+    walletSnapshots: {
+      type: {
+        before: [
+          {
+            accountId: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
+            name: String,
+            type: { type: String },
+            balance: Number,
+          },
+        ],
+        after: [
+          {
+            accountId: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
+            name: String,
+            type: { type: String },
+            balance: Number,
+          },
+        ],
+      },
+      default: null,
+    },
   },
   { timestamps: true }
 );
