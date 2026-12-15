@@ -1,6 +1,7 @@
 import Account from '../models/Account.js';
 import Transaction from '../models/Transaction.js';
 import {
+  getUserTotalBalance,
   isValidObjectId,
   parseDateInput,
   parseFundSource,
@@ -96,6 +97,9 @@ export async function createExpense(req, res, next) {
       });
     }
 
+    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
+    const totalBalanceAfter = roundCurrency(totalBalanceBefore - amount);
+
     account.balance = roundCurrency(account.balance - amount);
     await account.save();
 
@@ -108,6 +112,9 @@ export async function createExpense(req, res, next) {
       category: category?.trim() || 'General',
       description: description?.trim() || '',
       date: parsedDate,
+      time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
+      totalBalanceBefore,
+      totalBalanceAfter,
     });
 
     await expense.populate('accountId', 'name type');
@@ -208,12 +215,18 @@ export async function updateExpense(req, res, next) {
     existing.amount = newAmount;
     existing.accountId = newAccountId;
     existing.date = newDate;
+    if (existing.totalBalanceBefore !== null && existing.totalBalanceBefore !== undefined) {
+      existing.totalBalanceAfter = roundCurrency(existing.totalBalanceBefore - newAmount);
+    }
 
     if (req.body.category !== undefined) {
       existing.category = req.body.category?.trim() || 'General';
     }
     if (req.body.description !== undefined) {
       existing.description = req.body.description?.trim() || '';
+    }
+    if (req.body.time !== undefined) {
+      existing.time = typeof req.body.time === 'string' ? req.body.time.trim() : '';
     }
     if (req.body.fundSource !== undefined) {
       const parsedSource = parseFundSource(req.body.fundSource);

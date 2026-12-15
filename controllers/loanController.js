@@ -2,6 +2,7 @@ import Account from '../models/Account.js';
 import Loan from '../models/Loan.js';
 import Transaction from '../models/Transaction.js';
 import {
+  getUserTotalBalance,
   isValidObjectId,
   parseDateInput,
   parseFundSource,
@@ -112,12 +113,19 @@ export async function createLoan(req, res, next) {
 
     const account = await resolveTargetAccount(walletId, req.user._id);
 
+    if (type === 'given' && account.balance < amount) {
+      return res.status(400).json({
+        message: 'Insufficient balance in selected account',
+      });
+    }
+
+    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
+    const totalBalanceAfter =
+      type === 'given'
+        ? roundCurrency(totalBalanceBefore - amount)
+        : roundCurrency(totalBalanceBefore + amount);
+
     if (type === 'given') {
-      if (account.balance < amount) {
-        return res.status(400).json({
-          message: 'Insufficient balance in selected account',
-        });
-      }
       account.balance = roundCurrency(account.balance - amount);
     } else {
       account.balance = roundCurrency(account.balance + amount);
@@ -138,6 +146,9 @@ export async function createLoan(req, res, next) {
           ? `Loan given to ${cleanPerson}`
           : `Loan taken from ${cleanPerson}`,
       date: parsedDate,
+      time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
+      totalBalanceBefore,
+      totalBalanceAfter,
     });
 
     const loan = await Loan.create({
@@ -202,14 +213,21 @@ export async function repayLoan(req, res, next) {
       req.user._id
     );
 
+    if (loan.type === 'taken' && account.balance < amount) {
+      return res.status(400).json({
+        message: 'Insufficient balance in selected account',
+      });
+    }
+
+    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
+    const totalBalanceAfter =
+      loan.type === 'given'
+        ? roundCurrency(totalBalanceBefore + amount)
+        : roundCurrency(totalBalanceBefore - amount);
+
     if (loan.type === 'given') {
       account.balance = roundCurrency(account.balance + amount);
     } else {
-      if (account.balance < amount) {
-        return res.status(400).json({
-          message: 'Insufficient balance in selected account',
-        });
-      }
       account.balance = roundCurrency(account.balance - amount);
     }
 
@@ -238,6 +256,9 @@ export async function repayLoan(req, res, next) {
           ? `Loan repayment from ${loan.personName}`
           : `Loan repayment to ${loan.personName}`,
       date: parsedDate,
+      time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
+      totalBalanceBefore,
+      totalBalanceAfter,
     });
 
     await loan.populate('walletId', 'name type');

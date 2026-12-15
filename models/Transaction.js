@@ -53,6 +53,19 @@ const transactionSchema = new mongoose.Schema(
       type: Date,
       default: Date.now,
     },
+    time: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    totalBalanceBefore: {
+      type: Number,
+      default: null,
+    },
+    totalBalanceAfter: {
+      type: Number,
+      default: null,
+    },
   },
   { timestamps: true }
 );

@@ -1,6 +1,7 @@
 import Account from '../models/Account.js';
 import Transaction from '../models/Transaction.js';
 import {
+  getUserTotalBalance,
   isValidObjectId,
   parseDateInput,
   parseFundSource,
@@ -104,6 +105,9 @@ export async function depositToAccount(req, res, next) {
     }
 
     const account = await findUserAccount(req.params.id, req.user._id);
+    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
+    const totalBalanceAfter = roundCurrency(totalBalanceBefore + amount);
+
     account.balance = roundCurrency(account.balance + amount);
     await account.save();
 
@@ -116,6 +120,9 @@ export async function depositToAccount(req, res, next) {
       category: req.body.category?.trim() || 'Deposit',
       description: req.body.description?.trim() || `Deposit to ${account.name}`,
       date: parsedDate,
+      time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
+      totalBalanceBefore,
+      totalBalanceAfter,
     });
 
     res.status(200).json({ account, transaction });
@@ -153,6 +160,9 @@ export async function withdrawFromAccount(req, res, next) {
       });
     }
 
+    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
+    const totalBalanceAfter = roundCurrency(totalBalanceBefore - amount);
+
     account.balance = roundCurrency(account.balance - amount);
     await account.save();
 
@@ -165,6 +175,9 @@ export async function withdrawFromAccount(req, res, next) {
       category: req.body.category?.trim() || 'Withdrawal',
       description: req.body.description?.trim() || `Withdrawal from ${account.name}`,
       date: parsedDate,
+      time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
+      totalBalanceBefore,
+      totalBalanceAfter,
     });
 
     res.status(200).json({ account, transaction });
@@ -212,6 +225,9 @@ export async function transferBetweenAccounts(req, res, next) {
       });
     }
 
+    const totalBalanceBefore = await getUserTotalBalance(Account, req.user._id);
+    const totalBalanceAfter = totalBalanceBefore;
+
     fromAccount.balance = roundCurrency(fromAccount.balance - amount);
     toAccount.balance = roundCurrency(toAccount.balance + amount);
 
@@ -227,6 +243,9 @@ export async function transferBetweenAccounts(req, res, next) {
       description:
         description?.trim() || `Transfer from ${fromAccount.name} to ${toAccount.name}`,
       date: parsedDate,
+      time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
+      totalBalanceBefore,
+      totalBalanceAfter,
     });
 
     res.status(200).json({ fromAccount, toAccount, transaction });

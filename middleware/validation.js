@@ -47,3 +47,10 @@ export function parseDateInput(value) {
   return parsed;
 }
 
+export async function getUserTotalBalance(AccountModel, userId) {
+  const accounts = await AccountModel.find({ userId }).select('balance').lean();
+  return roundCurrency(
+    accounts.reduce((sum, acc) => sum + Number(acc.balance || 0), 0)
+  );
+}
+
