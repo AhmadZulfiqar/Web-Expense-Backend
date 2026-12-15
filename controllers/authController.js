@@ -146,7 +146,7 @@ export async function updateBudgetSetup(req, res, next) {
     const now = new Date();
     const currentMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
     req.user.lastRolloverMonth = currentMonth;
-    req.user.budgetSetupDate = now;
+    req.user.budgetSetupDate = null;
 
     await req.user.save();
 
