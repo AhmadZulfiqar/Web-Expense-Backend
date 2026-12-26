@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { OAuth2Client } from 'google-auth-library';
 import {
   getUserTotalBalance,
   parseNonNegativeAmount,
@@ -81,7 +82,19 @@ export async function login(req, res, next) {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await User.findOne({ email: normalizedEmail }).select('+password');
 
-    if (!user || !(await user.matchPassword(password))) {
+    if (!user) {
+      return res.status(401).json({
+        message: 'Invalid email or password',
+      });
+    }
+
+    if (!user.password) {
+      return res.status(400).json({
+        message: 'This account uses Google Sign-In. Please tap Continue with Google.',
+      });
+    }
+
+    if (!(await user.matchPassword(password))) {
       return res.status(401).json({
         message: 'Invalid email or password',
       });
@@ -95,6 +108,95 @@ export async function login(req, res, next) {
         _id: user._id,
         name: user.name,
         email: user.email,
+        avatar: user.avatar || '',
+        monthlyAllowance: user.monthlyAllowance ?? 4000,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function googleAuth(req, res, next) {
+  try {
+    const { idToken } = req.body;
+
+    if (!idToken) {
+      return res.status(400).json({
+        message: 'Google ID token is required',
+      });
+    }
+
+    if (!process.env.GOOGLE_CLIENT_ID) {
+      return res.status(500).json({
+        message: 'Google authentication is not configured on the server',
+      });
+    }
+
+    const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+    let ticket;
+    try {
+      ticket = await client.verifyIdToken({
+        idToken,
+        audience: process.env.GOOGLE_CLIENT_ID,
+      });
+    } catch {
+      return res.status(401).json({
+        message: 'Invalid or expired Google token',
+      });
+    }
+
+    const payload = ticket.getPayload();
+    if (!payload || !payload.email || payload.email_verified !== true) {
+      return res.status(401).json({
+        message: 'Google account email is not verified',
+      });
+    }
+
+    const email = payload.email.toLowerCase();
+    const googleId = payload.sub;
+    const picture = payload.picture || '';
+    const displayName = payload.name?.trim() || email.split('@')[0];
+
+    let user = await User.findOne({ googleId });
+
+    if (!user) {
+      user = await User.findOne({ email });
+      if (user) {
+        user.googleId = googleId;
+        if (!user.avatar && picture) {
+          user.avatar = picture;
+        }
+        await user.save();
+      }
+    }
+
+    if (!user) {
+      user = await User.create({
+        name: displayName,
+        email,
+        googleId,
+        avatar: picture,
+      });
+
+      await Account.create({
+        userId: user._id,
+        name: 'Physical Cash',
+        type: 'CASH',
+        balance: 0,
+        color: '#10b981',
+      });
+    }
+
+    const token = generateToken(user._id);
+
+    return res.status(200).json({
+      token,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        avatar: user.avatar || '',
         monthlyAllowance: user.monthlyAllowance ?? 4000,
       },
     });
