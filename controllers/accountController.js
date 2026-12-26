@@ -97,12 +97,11 @@ export async function depositToAccount(req, res, next) {
       return res.status(400).json({ message: 'Invalid date format' });
     }
 
-    const fundSource = parseFundSource(req.body.fundSource);
-    if (!fundSource) {
-      return res.status(400).json({
-        message: 'fundSource must be allowance or savings',
-      });
-    }
+    const fundSource = parseFundSource(req.body.fundSource) || 'allowance';
+    const kind = typeof req.body.kind === 'string' ? req.body.kind.trim() : '';
+    const note = typeof req.body.note === 'string' ? req.body.note.trim() : '';
+    const rawDescription =
+      typeof req.body.description === 'string' ? req.body.description.trim() : '';
 
     const account = await findUserAccount(req.params.id, req.user._id);
     const {
@@ -124,7 +123,9 @@ export async function depositToAccount(req, res, next) {
       amount,
       fundSource,
       category: req.body.category?.trim() || 'Deposit',
-      description: req.body.description?.trim() || `Deposit to ${account.name}`,
+      kind,
+      note,
+      description: rawDescription || note || `Deposit to ${account.name}`,
       date: parsedDate,
       time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
       totalBalanceBefore,
@@ -157,6 +158,10 @@ export async function withdrawFromAccount(req, res, next) {
 
     // Withdrawals from any wallet always reduce Current Month Allowance
     const fundSource = 'allowance';
+    const kind = typeof req.body.kind === 'string' ? req.body.kind.trim() : '';
+    const note = typeof req.body.note === 'string' ? req.body.note.trim() : '';
+    const rawDescription =
+      typeof req.body.description === 'string' ? req.body.description.trim() : '';
 
     const account = await findUserAccount(req.params.id, req.user._id);
 
@@ -185,7 +190,9 @@ export async function withdrawFromAccount(req, res, next) {
       amount,
       fundSource,
       category: req.body.category?.trim() || 'Withdrawal',
-      description: req.body.description?.trim() || `Withdrawal from ${account.name}`,
+      kind,
+      note,
+      description: rawDescription || note || `Withdrawal from ${account.name}`,
       date: parsedDate,
       time: typeof req.body.time === 'string' ? req.body.time.trim() : '',
       totalBalanceBefore,
@@ -297,14 +304,35 @@ export async function deleteAccount(req, res, next) {
 
 export async function getAccountTransactions(req, res, next) {
   try {
-    const transactions = await Transaction.find({
+    const query = {
       userId: req.user._id,
       type: { $in: ['DEPOSIT', 'WITHDRAWAL', 'TRANSFER'] },
-    })
+    };
+
+    const requestedType =
+      typeof req.query.type === 'string' ? req.query.type.trim().toUpperCase() : '';
+    if (['DEPOSIT', 'WITHDRAWAL', 'TRANSFER'].includes(requestedType)) {
+      query.type = requestedType;
+    }
+
+    const requestedMonth =
+      typeof req.query.month === 'string' ? req.query.month.trim() : '';
+    if (/^\d{4}-\d{2}$/.test(requestedMonth)) {
+      const [yearStr, monthStr] = requestedMonth.split('-');
+      const year = Number(yearStr);
+      const monthIndex = Number(monthStr) - 1;
+      if (monthIndex >= 0 && monthIndex <= 11) {
+        const startDate = new Date(Date.UTC(year, monthIndex, 1, 0, 0, 0, 0));
+        const endDate = new Date(Date.UTC(year, monthIndex + 1, 0, 23, 59, 59, 999));
+        query.date = { $gte: startDate, $lte: endDate };
+      }
+    }
+
+    const transactions = await Transaction.find(query)
       .populate('accountId', 'name type')
       .populate('toAccountId', 'name type')
       .sort({ date: -1, createdAt: -1 })
-      .limit(20);
+      .limit(requestedMonth ? 500 : 200);
 
     res.status(200).json({ transactions });
   } catch (error) {

@@ -49,6 +49,16 @@ const transactionSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    kind: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    note: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     date: {
       type: Date,
       default: Date.now,
