@@ -302,6 +302,24 @@ export async function deleteAccount(req, res, next) {
   }
 }
 
+const PRESET_KINDS_NO_OTHER = [
+  'Allowance / Family',
+  'Salary',
+  'Freelance',
+  'Gift / Bonus',
+  'Loan Received',
+  'Refund',
+  'Cash Top-Up',
+  'ATM / Cash Out',
+  'Personal Use',
+  'Family / Support',
+  'Bill / Payment',
+  'Emergency',
+  'Shopping',
+];
+
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export async function getAccountTransactions(req, res, next) {
   try {
     const query = {
@@ -313,6 +331,28 @@ export async function getAccountTransactions(req, res, next) {
       typeof req.query.type === 'string' ? req.query.type.trim().toUpperCase() : '';
     if (['DEPOSIT', 'WITHDRAWAL', 'TRANSFER'].includes(requestedType)) {
       query.type = requestedType;
+    }
+
+    const requestedKind =
+      typeof req.query.kind === 'string' ? req.query.kind.trim() : '';
+    if (requestedKind) {
+      if (requestedKind.toUpperCase() === 'UNSPECIFIED') {
+        query.$or = [
+          { kind: { $exists: false } },
+          { kind: null },
+          { kind: '' },
+          { kind: /^\s*$/ },
+        ];
+      } else if (requestedKind.toLowerCase() === 'other') {
+        const presetPattern = PRESET_KINDS_NO_OTHER.map(escapeRegex).join('|');
+        query.kind = {
+          $exists: true,
+          $nin: ['', null],
+          $not: new RegExp(`^(${presetPattern})$`, 'i'),
+        };
+      } else {
+        query.kind = new RegExp(`^${escapeRegex(requestedKind)}$`, 'i');
+      }
     }
 
     const requestedMonth =
