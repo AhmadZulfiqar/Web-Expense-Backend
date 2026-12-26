@@ -60,6 +60,7 @@ export async function register(req, res, next) {
         _id: user._id,
         name: user.name,
         email: user.email,
+        avatar: user.avatar || '',
         monthlyAllowance: user.monthlyAllowance ?? 4000,
       },
       defaultAccount,
@@ -164,11 +165,14 @@ export async function googleAuth(req, res, next) {
       user = await User.findOne({ email });
       if (user) {
         user.googleId = googleId;
-        if (!user.avatar && picture) {
+        if (picture) {
           user.avatar = picture;
         }
         await user.save();
       }
+    } else if (picture && user.avatar !== picture) {
+      user.avatar = picture;
+      await user.save();
     }
 
     if (!user) {
@@ -206,8 +210,13 @@ export async function googleAuth(req, res, next) {
 }
 
 export async function getMe(req, res) {
+  const userObj =
+    typeof req.user?.toObject === 'function' ? req.user.toObject() : req.user;
   res.status(200).json({
-    user: req.user,
+    user: {
+      ...userObj,
+      avatar: userObj?.avatar || '',
+    },
   });
 }
 
